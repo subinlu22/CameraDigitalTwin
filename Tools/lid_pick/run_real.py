@@ -157,8 +157,11 @@ def stage2(start):
     link.cmd(cmd="follow", on=True, dry_run=False)
     # 높이 (실제 각도로 계산한 집게 끝, 받침 기준): 11/25 실측 탁자에 닿는 높이 4.19cm (table_touch.json)
     touch_z = json.loads((Path(__file__).with_name("table_touch.json")).read_text(encoding="utf-8"))["tip"][2]
-    floor_z = touch_z + 0.002                    # 이 아래로는 절대 안 내려감 (탁자 위 2mm)
-    grasp_z = touch_z + 0.004                    # 여기까지 내려가서 집음 (시범 집은 높이 4.3~4.5cm와 맞음)
+    # (11/25 실물) 계산 높이는 자세마다 0.5cm쯤 달라서(탁자 닿음 4.19cm는 멀리 뻗은 자세, 정가운데 집은 자리는 3.7cm)
+    #   → 멈추는 건 사진 속 뚜껑 크기로: 정가운데로 집었을 때 반지름 70px (sweep 맨 아래 71px)
+    #   계산 높이는 안전 바닥으로만: 3.5cm 아래로는 절대 안 내려감
+    GRASP_R = 70
+    floor_z = 0.035
     try:
         st = status()
         if not (st["follow"] and not st["dry_run"] and st["source"] == "auto"):
@@ -253,30 +256,27 @@ def stage2(start):
             print(f"  내려가기: 반지름 {r:.0f}px · 정답과 {err:.0f}px · 실제 높이 {act[2]*100:.1f}cm")
             if err > 30:
                 raise RuntimeError("내려가다 정가운데에서 벗어남(뚜껑이 밀렸거나 사선) → 멈춤")
-            if want[2] <= grasp_z + 1e-4:
-                print(f"잡는 높이 도착 (뚜껑 반지름 {r:.0f}px)"); break
-            want = want + np.r_[0, 0, -min(0.005, want[2] - grasp_z)]
-            if want[2] < floor_z:
-                raise RuntimeError("바닥 높이 아래 — 더 안 내려감")
+            if r >= GRASP_R:
+                print(f"잡는 높이 도착 (뚜껑 반지름 {r:.0f}px, 실제 높이 {act[2]*100:.1f}cm)"); break
+            step_z = 0.005 if r < GRASP_R - 4 else 0.0025        # 가까워지면 2.5mm씩
+            if want[2] - step_z < floor_z:
+                raise RuntimeError(f"안전 바닥(3.5cm)에 닿음 — 뚜껑 반지름 {r:.0f}px에서 멈춤")
+            want = want + np.r_[0, 0, -step_z]
             q, act = go_actual(want)
         else:
             raise RuntimeError("20번 안에 잡는 크기에 못 감")
         tip = want
-        # ④ 집게 닫기: 1°씩, 닿으면 멈추고 살짝 더
-        g = q[5]
-        while g > -10:
-            g -= 1.0
-            q[5] = g
-            link.target = list(q)
-            time.sleep(0.12)
-            act = status()["follower"]["deg"][5]
-            if act - g > 1.5:
-                q[5] = act - 1.5
-                link.target = list(q)
-                print(f"뚜껑에 닿음: 집게 {act:.1f}° → {q[5]:.1f}°로 살짝 쥠")
-                break
-        else:
-            print("집게가 끝까지 닫힘 — 뚜껑을 못 잡은 것 같아요")
+        # ④ 집게 닫기 (11/25: 1°씩 빨리 닫으면 서보가 늦게 따라와서 "닿음"으로 잘못 봄 → 고침)
+        #    시범에서 뚜껑에 닿은 집게 각도 4.1~7.5° → 3°까지 천천히 닫아 보고, 실제가 3°보다 1° 넘게 덜 닫혔으면 뚜껑에 막힌 것
+        q[5] = 3.0
+        go(q)
+        time.sleep(0.6)
+        act_g = status()["follower"]["deg"][5]
+        if act_g - 3.0 <= 1.0:
+            raise RuntimeError(f"집게가 3°까지 다 닫힘(실제 {act_g:.1f}°) — 뚜껑을 못 잡음")
+        q[5] = act_g - 1.5                       # 닿은 각도에서 1.5°만 더 쥠
+        link.target = list(q)
+        print(f"뚜껑에 닿음: 집게 {act_g:.1f}° → {q[5]:.1f}°로 살짝 쥠")
         time.sleep(0.5)
         # ⑤ 5cm 들기
         q2, mm, ok = arm.solve(tip + np.r_[0, 0, 0.05], q, keep=keep)
