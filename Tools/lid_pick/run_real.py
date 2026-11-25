@@ -173,6 +173,7 @@ def stage2(start):
         # 연동을 새로 켜면 "지금 실제(처진) 자리"가 명령이 돼서 한 번 더 처짐 → 먼저 1cm 올리고 시작
         tip = arm.tool(q)[0] + np.r_[0, 0, 0.01]
         q, _, _ = arm.solve(tip, q)
+        q[5] = OPEN_GRIP                          # 집게 벌리기 (11/25: 2단계에 빠져 있었음)
         go(q)
         got = see(cap)
         if got is None:
