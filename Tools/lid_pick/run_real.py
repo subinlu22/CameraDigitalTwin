@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 import urllib.request
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -154,7 +155,10 @@ def stage2(start):
     link.target = list(q)
     link.cmd(cmd="set_source", source="auto")
     link.cmd(cmd="follow", on=True, dry_run=False)
-    floor_z = GRASP_Z["table"] - 0.012          # 명령 높이 바닥 (처짐 1cm 감안해도 이 아래로는 안 내려감)
+    # 높이 (실제 각도로 계산한 집게 끝, 받침 기준): 11/25 실측 탁자에 닿는 높이 4.19cm (table_touch.json)
+    touch_z = json.loads((Path(__file__).with_name("table_touch.json")).read_text(encoding="utf-8"))["tip"][2]
+    floor_z = touch_z + 0.002                    # 이 아래로는 절대 안 내려감 (탁자 위 2mm)
+    grasp_z = touch_z + 0.004                    # 여기까지 내려가서 집음 (시범 집은 높이 4.3~4.5cm와 맞음)
     try:
         st = status()
         if not (st["follow"] and not st["dry_run"] and st["source"] == "auto"):
@@ -247,11 +251,11 @@ def stage2(start):
             print(f"  내려가기: 반지름 {r:.0f}px · 정답과 {err:.0f}px · 실제 높이 {act[2]*100:.1f}cm")
             if err > 30:
                 raise RuntimeError("내려가다 정가운데에서 벗어남(뚜껑이 밀렸거나 사선) → 멈춤")
-            if r >= 69:
-                print("잡는 크기 도착"); break
-            if want[2] - 0.005 < floor_z:
-                raise RuntimeError("바닥 높이에 닿음 — 더 안 내려감")
-            want = want + np.r_[0, 0, -0.005]
+            if want[2] <= grasp_z + 1e-4:
+                print(f"잡는 높이 도착 (뚜껑 반지름 {r:.0f}px)"); break
+            want = want + np.r_[0, 0, -min(0.005, want[2] - grasp_z)]
+            if want[2] < floor_z:
+                raise RuntimeError("바닥 높이 아래 — 더 안 내려감")
             q, act = go_actual(want)
         else:
             raise RuntimeError("20번 안에 잡는 크기에 못 감")
