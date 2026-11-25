@@ -90,10 +90,11 @@ def pick(arm: Arm, cam: CamModel, look_deg, see, move, surface="table", log=prin
     got = see(q)
     if got is None:
         log("보는 자세에서 뚜껑을 못 찾음"); return None, []
-    xy = cam.locate(arm.tool(q)[1], got[0], top)[:2]
+    # 첫 짐작 = 보는 자세의 집게 끝 바로 아래 (시범 5번 비교: 오차 0.4~5.5cm, 카메라 계산식은 3~10cm라 안 씀)
+    xy = arm.tool(q)[0][:2].copy()
     hist = [("look", xy.copy())]
     J = rJ = None
-    log(f"보는 자세: 픽셀 {np.round(got[0])} → 뚜껑 대략 {np.round(xy*100,1)}cm")
+    log(f"보는 자세: 픽셀 {np.round(got[0])} → 첫 짐작 = 집게 끝 아래 {np.round(xy*100,1)}cm")
     for h in list(hovers) + [0.0]:
         tol = 8 + 60 * h                     # 높을수록 넉넉히 (4cm 위 ±10px, 잡는 높이 ±8px). 5px로 조여도 정확도는 거의 같고 멈춤만 늘어남
         for it in range(8):

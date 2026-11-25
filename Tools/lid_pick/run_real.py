@@ -92,7 +92,7 @@ def see(cap):
 
 
 def main():
-    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8"); sys.stderr.reconfigure(encoding="utf-8")
     if "--real" in sys.argv:
         raise SystemExit("실제 동작은 아직 막아 둠 (연습 모드 확인 후 수빈 확인 받고 열기)")
     st = status()
@@ -110,11 +110,11 @@ def main():
         raise SystemExit("사진에서 뚜껑을 못 찾았어요")
     arm, cam = Arm(), CamModel.load()
     surface = "table"
-    est = cam.locate(arm.tool(look)[1], got[0], GRASP_Z[surface] + 0.008)
-    print(f"뚜껑 중심 픽셀 {np.round(got[0])}, 반지름 {got[1]:.0f}px → 대략 위치 {np.round(est[:2]*100,1)}cm (오차 몇 cm 가능)")
+    est = arm.tool(look)[0]           # 첫 짐작 = 집게 끝 바로 아래 (approach.py와 같음)
+    print(f"뚜껑 중심 픽셀 {np.round(got[0])}, 반지름 {got[1]:.0f}px → 첫 짐작 {np.round(est[:2]*100,1)}cm (집게 끝 아래, 오차 몇 cm 가능)")
     seed = list(look); seed[5] = OPEN_GRIP
     q, mm, ok = arm.solve(np.array([est[0], est[1], GRASP_Z[surface] + 0.04]), seed)
-    print(f"그 위 4cm 자세: {[round(v,1) for v in q]} (IK 오차 {mm:.1f}mm, {'가능' if ok else '못 만듦'})")
+    print(f"그 위 4cm 자세: {[round(float(v),1) for v in q]} (IK 오차 {mm:.1f}mm, {'가능' if ok else '못 만듦'})")
     if not ok:
         return
 
