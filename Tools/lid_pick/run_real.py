@@ -166,7 +166,10 @@ def stage2(start):
             if not ok:
                 raise RuntimeError("흰 팔이 멈췄어요")
 
-        tip = arm.tool(q)[0]
+        # 연동을 새로 켜면 "지금 실제(처진) 자리"가 명령이 돼서 한 번 더 처짐 → 먼저 1cm 올리고 시작
+        tip = arm.tool(q)[0] + np.r_[0, 0, 0.01]
+        q, _, _ = arm.solve(tip, q)
+        go(q)
         got = see(cap)
         if got is None:
             raise RuntimeError("뚜껑이 안 보여요")
