@@ -81,7 +81,8 @@ ALIGNED_BY_R = {70.0: (322.0, 345.0), 63.2: (381.2, 311.9)}
 
 def aligned_by_r(r):
     (r1, a1), (r0, a0) = sorted(ALIGNED_BY_R.items())[-1], sorted(ALIGNED_BY_R.items())[0]
-    t = (r - r1) / (r0 - r1)                     # r1(가까움)=0 … r0(멂)=1, 밖은 직선으로 늘림
+    # r1(가까움)=0 … r0(멂)=1. 잰 범위 밖으로는 늘리지 않음 (11/25 실물: 늘렸더니 목표 픽셀이 달아나며 팔이 밖으로 뻗음)
+    t = min(1.0, max(0.0, (r - r1) / (r0 - r1)))
     return np.array(a1) + t * (np.array(a0) - np.array(a1))
 
 
