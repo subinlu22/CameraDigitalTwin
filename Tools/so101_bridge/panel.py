@@ -31,6 +31,7 @@ from pathlib import Path
 
 from core import calibration as cal
 from core.bridge import Bridge
+from core.camera import CameraFeed
 from core.servo_bus import list_ports
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -42,6 +43,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".urdf": "application/xml; charset=utf-8", ".stl": "model/stl"}
 
 bridge: Bridge | None = None
+camera: CameraFeed | None = None
 server: ThreadingHTTPServer | None = None
 
 
@@ -61,6 +63,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path == "/api/cam.jpg":                 # 손목 카메라 사진 (?after=시각 → 그보다 새 사진)
+            after = float(self.path.split("after=")[1].split("&")[0]) if "after=" in self.path else 0.0
+            img = camera.jpeg(after) if camera else None
+            if img is None:
+                self._send(503, (camera.state if camera else "카메라 꺼짐").encode("utf-8"), "text/plain; charset=utf-8")
+            else:
+                self._send(200, img, "image/jpeg")
+            return
         if path == "/api/status":
             since = int(self.path.split("since=")[1]) if "since=" in self.path else 0
             logs = list(bridge.logs)
@@ -108,7 +118,7 @@ def open_window(url: str) -> None:
 
 
 def main() -> None:
-    global bridge, server
+    global bridge, server, camera
     for s in (sys.stdout, sys.stderr):
         if hasattr(s, "reconfigure"):
             s.reconfigure(encoding="utf-8", errors="replace")
@@ -128,6 +138,7 @@ def main() -> None:
         pass
 
     bridge = Bridge()
+    camera = CameraFeed(bridge.cfg, bridge.log)        # 손목 카메라: 유니티(UDP 5065)·자동 집기(/api/cam.jpg)에 나눠 줌
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"[패널] {url}  (끄기: 화면의 [패널 종료] 또는 Ctrl+C)", flush=True)
     if not a.no_open:
@@ -137,6 +148,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        camera.stop()
         bridge.shutdown()
         server.server_close()
         print("[패널] 종료 — 연결 해제됨", flush=True)

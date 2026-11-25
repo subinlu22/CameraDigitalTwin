@@ -27,6 +27,8 @@ import urllib.request
 from pathlib import Path
 
 import cv2
+
+from cam_source import PanelCam, open_cam
 import numpy as np
 
 from approach import GRASP_Z, CamModel
@@ -99,8 +101,9 @@ class Link:
 
 
 def see(cap):
-    for _ in range(5):
-        cap.read()                                    # 쌓여 있던 옛 사진 버림
+    if not isinstance(cap, PanelCam):                 # 직접 연 카메라: 쌓여 있던 옛 사진 버림 (패널 카메라는 늘 새 사진)
+        for _ in range(5):
+            cap.read()
     ok, frame = cap.read()
     lid = find_lid(frame) if ok else None
     return None if lid is None else (np.array([lid["cx"], lid["cy"]]), lid["r"])
@@ -111,7 +114,7 @@ def stage1(look):
     보는 자세 → 뚜껑 위 4cm → 옆으로 1cm씩 옮겨 보기 → 정가운데 위로 맞추기. 안 내려가고 안 집음"""
     from approach import pick
     arm, cam = Arm(), CamModel.load()
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    cap = open_cam(0)
     link = Link()
     link.target = list(look)
     link.cmd(cmd="set_source", source="auto")
@@ -149,7 +152,7 @@ def stage2(start):
     ④ 집게를 1°씩 닫다가 뚜껑에 닿으면(명령보다 실제가 1.5° 넘게 덜 닫힘) 닿은 각도 - 1.5°로 살짝 쥠 ⑤ 5cm 들기"""
     from approach import GRASP_Z, aligned_by_r
     arm = Arm()
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    cap = open_cam(0)
     link = Link()
     q = list(start)
     link.target = list(q)
@@ -311,7 +314,7 @@ def sweep(start):
     ① 집게를 살짝 벌림(뚜껑은 그 자리) ② 실제 집게 끝을 보며 똑바로 0.5cm씩 5cm까지 올라감
     ③ 높이마다 사진 → (뚜껑 반지름 r, 뚜껑 중심 픽셀) = "정가운데 위일 때 보이는 자리" → aligned_sweep.json"""
     arm = Arm()
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    cap = open_cam(0)
     link = Link()
     q = list(start)
     link.target = list(q)
@@ -381,7 +384,7 @@ def main():
     if "--stage2" in sys.argv:
         return stage2(look)
 
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    cap = open_cam(0)
     got = see(cap)
     cap.release()
     if got is None:

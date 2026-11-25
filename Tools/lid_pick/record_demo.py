@@ -17,6 +17,8 @@ from pathlib import Path
 
 import cv2
 
+from cam_source import open_cam
+
 from detect_lid import find_lid
 
 HERE = Path(__file__).resolve().parent
@@ -31,7 +33,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     root = HERE / "demos"
     root.mkdir(exist_ok=True)
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    cap = open_cam(0)
     print(__doc__)
     rec, out, n, f = False, None, 0, None
     try:

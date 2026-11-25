@@ -19,6 +19,8 @@ from pathlib import Path
 
 import cv2
 
+from cam_source import open_cam
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -31,7 +33,7 @@ def read_status() -> dict:
 
 
 def grab(cam: int):
-    cap = cv2.VideoCapture(cam, cv2.CAP_DSHOW)
+    cap = open_cam(cam)
     if not cap.isOpened():
         raise SystemExit(f"카메라 {cam}번을 못 열었어요")
     for _ in range(15):                      # 처음 몇 장은 밝기 맞추는 중이라 버림
