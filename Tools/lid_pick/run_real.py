@@ -14,6 +14,7 @@
 패널과는 HTTP(상태) + UDP 5061(명령) + UDP 5063(목표 자세, "src":"auto")로 말함
 실행: python run_real.py            (연습 모드)
       python run_real.py --stage1   (실물 1단계: 실제로 움직임. 뚜껑 위 4cm에서 정가운데 맞추기만, 안 내려감)
+      python run_real.py --stage2   (실물 2단계: 지금 자리에서 맞추며 내려가 살짝 집고 5cm 들기)
 """
 from __future__ import annotations
 
@@ -140,6 +141,105 @@ def stage1(look):
         print("자동 연동 끔 — 흰 팔은 그 자리에서 멈춤, 입력 소스 = 리더 (돌아갈 땐 리더를 흰 팔 자세에 맞춘 뒤 [리더]+[흰 팔])")
 
 
+def stage2(start):
+    """실물 2단계 (흰 팔이 실제로 움직임): 지금 자리(뚜껑 위)에서
+    ① 0.5cm씩 옮겨 보고 픽셀 관계(J) 재기 ② 뚜껑이 "그 크기에서의 정답 픽셀"에 오게 옆으로 맞추고, 맞으면 0.5cm 내려가기
+    ③ 사진 속 뚜껑 반지름이 잡는 크기(69px)가 되면 멈춤 (흰 팔이 처져서 높이 계산값 대신 사진 크기로 높이를 잼)
+    ④ 집게를 1°씩 닫다가 뚜껑에 닿으면(명령보다 실제가 1.5° 넘게 덜 닫힘) 닿은 각도 - 1.5°로 살짝 쥠 ⑤ 5cm 들기"""
+    from approach import GRASP_Z, aligned_by_r
+    arm = Arm()
+    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    link = Link()
+    q = list(start)
+    link.target = list(q)
+    link.cmd(cmd="set_source", source="auto")
+    link.cmd(cmd="follow", on=True, dry_run=False)
+    floor_z = GRASP_Z["table"] - 0.012          # 명령 높이 바닥 (처짐 1cm 감안해도 이 아래로는 안 내려감)
+    try:
+        st = status()
+        if not (st["follow"] and not st["dry_run"] and st["source"] == "auto"):
+            raise SystemExit(f"패널이 연동을 시작하지 않았어요: {st.get('last_error')}")
+        print("패널: 실제 연동 시작 — 멈출 땐 패널 창에서 Space")
+
+        def go(q2):
+            ok, _ = link.move(q2)
+            if not ok:
+                raise RuntimeError("흰 팔이 멈췄어요")
+
+        tip = arm.tool(q)[0]
+        got = see(cap)
+        if got is None:
+            raise RuntimeError("뚜껑이 안 보여요")
+        J = np.empty((2, 2))
+        for k in range(2):                       # ① 0.5cm씩 옮겨 보기
+            qp, _, ok = arm.solve(tip + np.r_[0.005 * np.eye(2)[k], 0], q)
+            go(qp)
+            gp = see(cap)
+            if gp is None:
+                raise RuntimeError("옮겨 보다 뚜껑을 놓침")
+            J[:, k] = (gp[0] - got[0]) / 0.005
+            go(q)
+        rJ = got[1]
+        print(f"0.5cm 옮기면 {np.round(np.linalg.norm(J, axis=0) * 0.005, 1)}px")
+        for step in range(40):                   # ② 맞추고 내려가기
+            got = see(cap)
+            if got is None:
+                raise RuntimeError("뚜껑이 안 보여요")
+            uv, r = got
+            e = uv - aligned_by_r(r)
+            err = float(np.hypot(*e))
+            print(f"  반지름 {r:.0f}px · 정답과 {err:.0f}px · 명령 높이 {tip[2]*100:.1f}cm")
+            if err > 8:
+                d = -np.linalg.solve(J * (r / rJ), e)
+                n = np.linalg.norm(d)
+                if n > 0.01:
+                    d *= 0.01 / n
+                tip = tip + np.r_[0.8 * d, 0]
+            elif r >= 69:
+                print("잡는 크기 도착"); break
+            else:
+                if tip[2] - 0.005 < floor_z:
+                    raise RuntimeError("명령 높이 바닥에 닿음 — 더 안 내려감")
+                tip = tip + np.r_[0, 0, -0.005]
+            q2, mm, ok = arm.solve(tip, q)
+            if not ok:
+                raise RuntimeError(f"그 자세를 못 만듦 ({mm:.1f}mm)")
+            q = q2
+            go(q)
+        else:
+            raise RuntimeError("40번 안에 못 맞춤")
+        # ④ 집게 닫기: 1°씩, 닿으면 멈추고 살짝 더
+        g = q[5]
+        while g > -10:
+            g -= 1.0
+            q[5] = g
+            link.target = list(q)
+            time.sleep(0.12)
+            act = status()["follower"]["deg"][5]
+            if act - g > 1.5:
+                q[5] = act - 1.5
+                link.target = list(q)
+                print(f"뚜껑에 닿음: 집게 {act:.1f}° → {q[5]:.1f}°로 살짝 쥠")
+                break
+        else:
+            print("집게가 끝까지 닫힘 — 뚜껑을 못 잡은 것 같아요")
+        time.sleep(0.5)
+        # ⑤ 5cm 들기
+        q2, mm, ok = arm.solve(tip + np.r_[0, 0, 0.05], q)
+        q2[5] = q[5]
+        go(q2)
+        got = see(cap)
+        print("들기 끝 —", "뚜껑이 집게 사이에 보임" if got is not None and got[1] > 60 else "뚜껑이 안 보임(떨어졌을 수 있음)")
+    except RuntimeError as e:
+        print("멈춤:", e)
+    finally:
+        link.cmd(cmd="stop")
+        link.cmd(cmd="set_source", source="leader")
+        link.running = False
+        cap.release()
+        print("자동 연동 끔 — 흰 팔은 그 자리에서 멈춤 (힘 유지)")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8"); sys.stderr.reconfigure(encoding="utf-8")
     st = status()
@@ -151,6 +251,8 @@ def main():
     print("보는 자세(흰 팔 지금 각도):", [round(v, 1) for v in look])
     if "--stage1" in sys.argv:
         return stage1(look)
+    if "--stage2" in sys.argv:
+        return stage2(look)
 
     cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
     got = see(cap)
