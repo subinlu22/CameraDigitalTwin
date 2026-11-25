@@ -37,7 +37,7 @@ PANEL = "http://127.0.0.1:8765/api/status"
 CMD = ("127.0.0.1", 5061)
 TARGET = ("127.0.0.1", 5063)
 MOVE_DPS = 15.0                 # 자동 집기 이동 속도 (도/초) — 패널 연동 상한 90°/초보다 훨씬 느리게
-OPEN_GRIP = 25.0                # 다가갈 때 집게 벌림 (도)
+OPEN_GRIP = 40.0                # 다가갈 때 집게 벌림 (도). 11/25: 25°는 1cm쯤만 어긋나도 집게 끝이 뚜껑에 닿아 40°로
 
 
 def status():
@@ -256,6 +256,18 @@ def stage2(start):
             print(f"  내려가기: 반지름 {r:.0f}px · 정답과 {err:.0f}px · 실제 높이 {act[2]*100:.1f}cm")
             if err > 30:
                 raise RuntimeError("내려가다 정가운데에서 벗어남(뚜껑이 밀렸거나 사선) → 멈춤")
+            # 집게 끝이 뚜껑 윗면보다 위(뚜껑 반지름 < 62px)일 때는 내려가면서도 옆으로 맞춤 (11/25: 위에서 한 번만 맞추면
+            # 내려가며 15px(약 7mm)쯤 어긋나 집게 끝이 뚜껑에 닿았음). 그보다 아래에선 뚜껑을 밀 수 있어 옆으로 안 고침
+            if r < 62 and err > 6:
+                d = -np.linalg.solve(J * (r / rJ), uv - aligned_by_r(r))
+                n = np.linalg.norm(d)
+                if n > 0.005:
+                    d *= 0.005 / n                   # 한 번에 5mm까지만
+                want = want + np.r_[0.7 * d, 0]
+                if np.linalg.norm(want[:2] - start_xy) > 0.03:
+                    raise RuntimeError("시작 자리에서 3cm 넘게 옮겨짐 → 멈춤")
+                q, act = go_actual(want)
+                continue
             if r >= GRASP_R:
                 print(f"잡는 높이 도착 (뚜껑 반지름 {r:.0f}px, 실제 높이 {act[2]*100:.1f}cm)"); break
             step_z = 0.005 if r < GRASP_R - 4 else 0.0025        # 가까워지면 2.5mm씩
