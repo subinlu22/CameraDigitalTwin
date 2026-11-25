@@ -187,43 +187,75 @@ def stage2(start):
         worse = 0
         last_err = None
         print(f"0.5cm 옮기면 {np.round(np.linalg.norm(J, axis=0) * 0.005, 1)}px")
-        for step in range(40):                   # ② 맞추고 내려가기
+        # ② 안전한 높이에서 옆으로만 맞추기 (집게가 뚜껑에 닿을 수 없는 높이. 내려가면서 옆으로 고치면 뚜껑을 밀어서 쫓아감)
+        for step in range(15):
             got = see(cap)
             if got is None:
                 raise RuntimeError("뚜껑이 안 보여요")
             uv, r = got
             e = uv - aligned_by_r(r)
             err = float(np.hypot(*e))
-            print(f"  반지름 {r:.0f}px · 정답과 {err:.0f}px · 명령 높이 {tip[2]*100:.1f}cm")
-            # 안전 (11/25 실물에서 팔이 밖으로 뻗어 비상 정지한 뒤 추가):
-            #   차이가 3번 연속 커지면 멈춤 / 시작 자리에서 옆으로 3cm 넘게 가면 멈춤
+            print(f"  맞추기: 반지름 {r:.0f}px · 정답과 {err:.0f}px")
             worse = worse + 1 if last_err is not None and err > last_err + 2 else 0
             last_err = err
             if worse >= 3:
                 raise RuntimeError("맞출수록 더 어긋나요 → 멈춤")
+            if err <= 12:
+                break
+            d = -np.linalg.solve(J * (r / rJ), e)
+            n = np.linalg.norm(d)
+            if n > 0.01:
+                d *= 0.01 / n
+            tip = tip + np.r_[0.6 * d, 0]
             if np.linalg.norm(tip[:2] - start_xy) > 0.03:
                 raise RuntimeError("시작 자리에서 3cm 넘게 옮겨짐 → 멈춤")
-            if r >= 69 and err <= 15:
-                print("잡는 크기 도착"); break
-            if r >= 72:
-                raise RuntimeError("뚜껑이 너무 가까움(잡는 크기보다 큼) → 멈춤")
-            if err > 12:
-                d = -np.linalg.solve(J * (r / rJ), e)
-                n = np.linalg.norm(d)
-                if n > 0.01:
-                    d *= 0.01 / n
-                tip = tip + np.r_[0.6 * d, 0]
-            else:
-                if tip[2] - 0.005 < floor_z:
-                    raise RuntimeError("명령 높이 바닥에 닿음 — 더 안 내려감")
-                tip = tip + np.r_[0, 0, -0.005]
-            q2, mm, ok = arm.solve(tip, q)
+            q, mm, ok = arm.solve(tip, q)
             if not ok:
                 raise RuntimeError(f"그 자세를 못 만듦 ({mm:.1f}mm)")
-            q = q2
             go(q)
         else:
-            raise RuntimeError("40번 안에 못 맞춤")
+            raise RuntimeError("15번 안에 못 맞춤")
+
+        # ③ 똑바로 내려가기 — 옆으로는 안 고침. 흰 팔이 처지니까 "실제 각도로 계산한 집게 끝"을 보고 명령을 보정
+        #    (11/25 실물: 명령만 수직이고 실제는 사선으로 내려가 뚜껑을 5cm 밀었음)
+        want = tip.copy()                         # 실제 집게 끝이 있어야 할 곳
+
+        def go_actual(target):
+            cmd_tip = target.copy()
+            qq = q
+            for _ in range(3):                    # 명령 → 실제 위치 재기 → 차이만큼 명령 고치기
+                qq, mm, ok = arm.solve(cmd_tip, qq)
+                if not ok:
+                    raise RuntimeError(f"그 자세를 못 만듦 ({mm:.1f}mm)")
+                qq[5] = q[5]
+                go(qq)
+                act = arm.tool(status()["follower"]["deg"])[0]
+                miss = target - act
+                if np.linalg.norm(miss) < 0.002:
+                    break
+                cmd_tip = cmd_tip + miss
+            return qq, act
+
+        q, act = go_actual(want)
+        print(f"  실제 집게 끝 {np.round(act*100,1)}cm (목표 {np.round(want*100,1)})")
+        for step in range(20):
+            got = see(cap)
+            if got is None:
+                raise RuntimeError("뚜껑이 안 보여요")
+            uv, r = got
+            err = float(np.hypot(*(uv - aligned_by_r(r))))
+            print(f"  내려가기: 반지름 {r:.0f}px · 정답과 {err:.0f}px · 실제 높이 {act[2]*100:.1f}cm")
+            if err > 30:
+                raise RuntimeError("내려가다 정가운데에서 벗어남(뚜껑이 밀렸거나 사선) → 멈춤")
+            if r >= 69:
+                print("잡는 크기 도착"); break
+            if want[2] - 0.005 < floor_z:
+                raise RuntimeError("바닥 높이에 닿음 — 더 안 내려감")
+            want = want + np.r_[0, 0, -0.005]
+            q, act = go_actual(want)
+        else:
+            raise RuntimeError("20번 안에 잡는 크기에 못 감")
+        tip = want
         # ④ 집게 닫기: 1°씩, 닿으면 멈추고 살짝 더
         g = q[5]
         while g > -10:
