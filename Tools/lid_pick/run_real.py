@@ -171,11 +171,11 @@ def stage2(start):
                 raise RuntimeError("흰 팔이 멈췄어요")
 
         # 연동을 새로 켜면 "지금 실제(처진) 자리"가 명령이 돼서 한 번 더 처짐 → 먼저 1cm 올리고 시작
+        keep = arm.tool(q)[1][:3, 2].copy()       # 지금 집게 방향을 끝까지 유지 (정답 픽셀을 잰 방향과 같게)
         tip = arm.tool(q)[0] + np.r_[0, 0, 0.01]
-        q, _, _ = arm.solve(tip, q)
+        q, _, _ = arm.solve(tip, q, keep=keep)
         q[5] = OPEN_GRIP                          # 집게 벌리기 (11/25: 2단계에 빠져 있었음)
         go(q)
-        keep = arm.tool(q)[1][:3, 2].copy()       # 이 집게 방향을 끝까지 유지
         got = see(cap)
         if got is None:
             raise RuntimeError("뚜껑이 안 보여요")
