@@ -175,12 +175,13 @@ def stage2(start):
         q, _, _ = arm.solve(tip, q)
         q[5] = OPEN_GRIP                          # 집게 벌리기 (11/25: 2단계에 빠져 있었음)
         go(q)
+        keep = arm.tool(q)[1][:3, 2].copy()       # 이 집게 방향을 끝까지 유지
         got = see(cap)
         if got is None:
             raise RuntimeError("뚜껑이 안 보여요")
         J = np.empty((2, 2))
         for k in range(2):                       # ① 0.5cm씩 옮겨 보기
-            qp, _, ok = arm.solve(tip + np.r_[0.005 * np.eye(2)[k], 0], q)
+            qp, _, ok = arm.solve(tip + np.r_[0.005 * np.eye(2)[k], 0], q, keep=keep)
             go(qp)
             gp = see(cap)
             if gp is None:
@@ -214,7 +215,7 @@ def stage2(start):
             tip = tip + np.r_[0.6 * d, 0]
             if np.linalg.norm(tip[:2] - start_xy) > 0.03:
                 raise RuntimeError("시작 자리에서 3cm 넘게 옮겨짐 → 멈춤")
-            q, mm, ok = arm.solve(tip, q)
+            q, mm, ok = arm.solve(tip, q, keep=keep)
             if not ok:
                 raise RuntimeError(f"그 자세를 못 만듦 ({mm:.1f}mm)")
             go(q)
@@ -229,7 +230,7 @@ def stage2(start):
             cmd_tip = target.copy()
             qq = q
             for _ in range(3):                    # 명령 → 실제 위치 재기 → 차이만큼 명령 고치기
-                qq, mm, ok = arm.solve(cmd_tip, qq)
+                qq, mm, ok = arm.solve(cmd_tip, qq, keep=keep)
                 if not ok:
                     raise RuntimeError(f"그 자세를 못 만듦 ({mm:.1f}mm)")
                 qq[5] = q[5]
@@ -278,7 +279,7 @@ def stage2(start):
             print("집게가 끝까지 닫힘 — 뚜껑을 못 잡은 것 같아요")
         time.sleep(0.5)
         # ⑤ 5cm 들기
-        q2, mm, ok = arm.solve(tip + np.r_[0, 0, 0.05], q)
+        q2, mm, ok = arm.solve(tip + np.r_[0, 0, 0.05], q, keep=keep)
         q2[5] = q[5]
         go(q2)
         got = see(cap)
@@ -316,6 +317,7 @@ def sweep(start):
                 raise RuntimeError("흰 팔이 멈췄어요")
 
         base = arm.tool(q)[0]
+        keep = arm.tool(q)[1][:3, 2].copy()        # 집게 방향 유지 (카메라가 같이 기울지 않게)
         got = see(cap)
         if got is not None:
             rows.append({"h": 0.0, "r": got[1], "uv": got[0].tolist()})
@@ -325,7 +327,7 @@ def sweep(start):
             want = base + np.r_[0, 0, 0.005 * k]
             cmd_tip, qq = want.copy(), q
             for _ in range(3):                     # 처짐 보정: 실제 집게 끝이 want에 오게
-                qq, mm, ok = arm.solve(cmd_tip, qq)
+                qq, mm, ok = arm.solve(cmd_tip, qq, keep=keep)
                 qq[5] = q[5]
                 go(qq)
                 act = arm.tool(status()["follower"]["deg"])[0]

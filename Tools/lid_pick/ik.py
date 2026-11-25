@@ -40,31 +40,35 @@ class Arm:
         T = self.kin.links(deg)["gripper_link"]
         return T[:3, :3] @ self.tcp + T[:3, 3], T
 
-    def _err(self, deg, target):
+    def _err(self, deg, target, keep=None):
         p, T = self.tool(deg)
-        z = T[:3, 2]                            # 집을 때 gripper_link z축이 위를 향함 = 집게가 아래를 봄
+        z = T[:3, 2]
+        if keep is not None:
+            # 집게 방향을 keep 그대로 유지 (손목 카메라가 같이 기울어서, 방향이 바뀌면 사진 속 뚜껑이 튐 — 11/25 실물)
+            return np.concatenate([(p - target) * 100, (z[:2] - keep[:2]) * 20])
+        # 집을 때 gripper_link z축이 위를 향함 = 집게가 아래를 봄
         # 멀리 뻗으면 손목이 범위 끝(90°)이라 완전히 수직은 못 함 → 기울기 TILT_OK까지는 벌점 없음 (시범도 4~14° 기울었음)
         tilt = math.asin(min(1.0, math.hypot(z[0], z[1])))
         over = max(0.0, tilt - math.radians(TILT_OK)) / (tilt + 1e-9)
         return np.concatenate([(p - target) * 100, [z[0] * 5 * over, z[1] * 5 * over]])   # 위치는 cm
 
-    def solve(self, target, seed, iters=200):
+    def solve(self, target, seed, iters=200, keep=None):
         """target: 받침 기준 집게 끝 위치(m). seed: 시작 각도(6). → (각도, 위치 오차 mm, 성공?)"""
         q = list(map(float, seed))
         lam = 0.5
-        e = self._err(q, target)
+        e = self._err(q, target, keep)
         for _ in range(iters):
             J = np.empty((e.size, len(ARM)))
             for k, i in enumerate(ARM):
                 d = list(q); d[i] += 0.01
-                J[:, k] = (self._err(d, target) - e) / 0.01
+                J[:, k] = (self._err(d, target, keep) - e) / 0.01
             dq = -np.linalg.solve(J.T @ J + lam * np.eye(len(ARM)), J.T @ e)
             dq = np.clip(dq, -10, 10)                         # 한 번에 10°까지만
             q2 = list(q)
             for k, i in enumerate(ARM):
                 lo, hi = self.lo_hi[i]
                 q2[i] = min(hi, max(lo, q[i] + dq[k]))
-            e2 = self._err(q2, target)
+            e2 = self._err(q2, target, keep)
             if e2 @ e2 < e @ e:
                 q, e, lam = q2, e2, max(lam * 0.5, 1e-3)
             else:
