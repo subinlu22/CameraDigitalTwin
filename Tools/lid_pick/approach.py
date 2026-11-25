@@ -79,7 +79,28 @@ IMG_C = np.array([320.0, 240.0])  # 사진 가운데
 ALIGNED_BY_R = {70.0: (322.0, 345.0), 63.2: (381.2, 311.9)}
 
 
+def _sweep_fit():
+    """aligned_sweep.json (정가운데로 집은 자리에서 똑바로 올라가며 잰 값)이 있으면 픽셀 = a + b·r 직선으로 맞춤"""
+    f = HERE / "aligned_sweep.json"
+    if not f.exists():
+        return None
+    rows = json.loads(f.read_text(encoding="utf-8"))["rows"]
+    if len(rows) < 4:
+        return None
+    A = np.c_[np.ones(len(rows)), [x["r"] for x in rows]]
+    uv = np.array([x["uv"] for x in rows])
+    coef, *_ = np.linalg.lstsq(A, uv, rcond=None)
+    return coef, (min(x["r"] for x in rows), max(x["r"] for x in rows))
+
+
+SWEEP = _sweep_fit()
+
+
 def aligned_by_r(r):
+    if SWEEP is not None:                        # 11/25 실측(10개, 위로 5cm)이 있으면 그걸 씀. 잰 범위 밖은 끝값으로
+        coef, (lo, hi) = SWEEP
+        rr = min(hi, max(lo - 5, r))
+        return coef[0] + coef[1] * rr
     (r1, a1), (r0, a0) = sorted(ALIGNED_BY_R.items())[-1], sorted(ALIGNED_BY_R.items())[0]
     # r1(가까움)=0 … r0(멂)=1. 카메라가 똑바로 위아래로만 움직이면 뚜껑 픽셀은 반지름 r에 대해 직선으로 움직임
     #   (가운데에서 벗어난 정도 ∝ 1/거리 ∝ r) → 더 높은 곳(r 작음)은 직선으로 늘려 씀
