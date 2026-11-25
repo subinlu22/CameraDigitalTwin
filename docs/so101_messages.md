@@ -48,6 +48,7 @@
 | `scan_ports` | – | USB 포트마다 서보 응답 확인 |
 | `connect` | `role`(leader/follower), `port` | 연결 (포트는 설정 파일에 저장) |
 | `disconnect` | `role` | 연결 해제 (연동 중이면 먼저 정지) |
+| `link` | `arms`(["leader","unity","follower"] 중 켠 것), `dry_run` | **3버튼 연동 (11/25).** 켠 것끼리 같이 움직임, 대장 = 리더(없으면 유니티). 리더+유니티 = 미러링, ○+흰 팔 = 흰 팔 연동. 필요한 팔은 저장된 포트로 자동 연결. 상태의 `link`·`link_text`로 보임. 흰 팔 연동은 시작 후 1초까지 첫 신호를 기다림 |
 | `mirror` | `on` | 유니티로 리더 각도 보내기 켜기/끄기 |
 | `set_source` | `source`(leader/unity/off) | 흰 팔 입력 소스 (연동 중이면 정지) |
 | `follow` | `on`, `dry_run` | 흰 팔 연동 시작/정지. dry_run이면 흰 팔에 안 씀 |

@@ -46,7 +46,17 @@
   <!-- 오른쪽: 버튼은 전부 여기 -->
   <aside class="side-col">
     <div class="card glass">
-      <div class="card-h"><span class="tile">1</span>연결 · 흰 팔 제어<button id="connectAll" class="link">두 팔 연결</button><button id="scan" class="link scan">포트 찾기</button></div>
+      <div class="card-h"><span class="tile">★</span>연동 — 켠 것끼리 같이 움직여요</div>
+      <div class="link3" id="link3">
+        <button data-arm="leader"><b>리더</b><span>검은 팔</span></button>
+        <button data-arm="unity"><b>유니티</b><span>디지털 팔</span></button>
+        <button data-arm="follower"><b>흰 팔</b><span>실물</span></button>
+      </div>
+      <div class="link-text off" id="linkText">연동 없음 — 버튼을 두 개 이상 켜 주세요</div>
+    </div>
+
+    <div class="card glass">
+      <div class="card-h"><span class="tile">1</span>포트 · 흰 팔<button id="connectAll" class="link">두 팔 연결</button><button id="scan" class="link scan">포트 찾기</button></div>
       <div class="conn" data-role="leader">
         <div class="who"><b>리더</b><span>검은 팔 · 읽기만</span></div>
         <select class="port"></select>
@@ -62,7 +72,6 @@
         <input type="checkbox" id="dry" checked><span class="sw"></span>
       </label>
       <div class="ctl">
-        <button id="follow" class="tool primary wide"><svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg>연동 시작</button>
         <button id="stop" class="tool"><svg viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg>정지</button>
         <button id="release" class="tool warn"><svg viewBox="0 0 16 16"><path d="M8 2v7M4.5 5.5 8 9l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>힘 빼기</button>
       </div>
@@ -71,17 +80,9 @@
     <div class="card glass">
       <div class="card-h"><span class="tile">2</span>동작</div>
       <label class="row toggle">
-        <div><b>유니티 미러링</b><span id="mirrorDesc">리더 각도 → 5060</span></div>
-        <input type="checkbox" id="mirror"><span class="sw"></span>
-      </label>
-      <label class="row toggle">
         <div><b>벨트 충돌 방지</b><span id="guardDesc">연동 중 벨트에 가까워지면 그 관절만 멈춤</span></div>
         <input type="checkbox" id="guard"><span class="sw"></span>
       </label>
-      <div class="row col">
-        <div><b>흰 팔 입력 소스</b></div>
-        <div class="seg" id="source"><button data-v="leader">리더</button><button data-v="unity">유니티 <i>v2</i></button><button data-v="off">끔</button></div>
-      </div>
       <div class="row col">
         <div><b>자동 자세</b><span>어깨를 45° 먼저 돌려 벨트를 피해서 이동</span></div>
         <div class="ctl two">

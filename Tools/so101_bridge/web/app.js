@@ -30,7 +30,6 @@ const f1 = v => (v === null || v === undefined) ? "—" : v.toFixed(1);
 // ---------------------------------------------------------------- 처음 한 번
 async function init() {
   info = await fetch("/api/info").then(r => r.json());
-  $("#mirrorDesc").textContent = "리더 각도 → " + info.angles_out.join(", ");
   fillPorts(info.ports);
   buildGauges();
   createViewer($("#view3d")).then(v => { viewer = v; $("#loading3d").remove(); })
@@ -58,18 +57,24 @@ async function init() {
     if (r.ports) fillPorts(r.ports);
     $("#scan").textContent = "포트 찾기";
   };
-  $("#mirror").onchange = e => cmd({ cmd: "mirror", on: e.target.checked });
   $("#guard").onchange = e => cmd({ cmd: "belt_guard", on: e.target.checked });
-  $$("#source button").forEach(b => b.onclick = () => cmd({ cmd: "set_source", source: b.dataset.v }));
-  $("#follow").onclick = async () => {
+  // 3버튼 연동: 누를 때마다 켜고/끄고, 켜진 버튼 목록을 브리지에 보냄 (대장 = 리더, 없으면 유니티)
+  $$("#link3 button").forEach(b => b.onclick = async () => {
+    const arms = new Set(last ? last.link : []);
+    const arm = b.dataset.arm;
+    if (arms.has(arm)) arms.delete(arm); else arms.add(arm);
     const dry = $("#dry").checked;
-    if (!dry) {
-      const ok = await confirmBox("흰 팔 연동 — 실제로 움직여요",
-        `흰 팔이 '${last.source}' 자세를 따라 움직입니다.\n최대 ${last.max_speed_dps}°/초 · 지금 자세에서 출발 · 그리퍼 ${last.follow_ids.length === 6 ? "포함" : "제외"}\n\n흰 팔 옆에 있나요? 멈출 땐 Space.`);
+    const lead = arms.has("leader") ? "리더" : arms.has("unity") ? "유니티" : null;
+    const startsArm = arms.has("follower") && lead && !(last && last.follow && !last.dry_run);
+    if (startsArm && !dry) {
+      const ok = await confirmBox("흰 팔이 실제로 움직여요",
+        `흰 팔이 ${lead} 자세를 따라 움직입니다.\n최대 ${last.max_speed_dps}°/초 · 지금 자세에서 출발 · 그리퍼 ${last.follow_ids.length === 6 ? "포함" : "제외"}` +
+        (lead === "유니티" ? "\n유니티 팔 자세가 지금 흰 팔과 다르면 그 자세로 바로 갑니다." : "") +
+        "\n\n흰 팔 옆에 있나요? 멈출 땐 Space.");
       if (!ok) return;
     }
-    cmd({ cmd: "follow", on: true, dry_run: dry });
-  };
+    cmd({ cmd: "link", arms: [...arms], dry_run: dry });
+  });
   $("#stop").onclick = () => cmd({ cmd: "stop" });
   const gotoPose = async (pose, name) => {
     const dry = $("#dry").checked;
@@ -190,8 +195,18 @@ function render(st) {
     sel.disabled = a.connected;
   });
 
+  // 3버튼 연동
+  const lead = st.link.includes("leader") ? "leader" : st.link.includes("unity") ? "unity" : null;
+  $$("#link3 button").forEach(b => {
+    const on = st.link.includes(b.dataset.arm);
+    b.classList.toggle("on", on);
+    b.classList.toggle("lead", on && b.dataset.arm === lead && st.link.length > 1);
+    b.disabled = st.estop || (st.follow && !!st.motion);
+  });
+  $("#linkText").textContent = st.link_text + (st.follow && !st.motion && st.dry_run ? " · 연습 모드(흰 팔 안 움직임)" : "");
+  $("#linkText").classList.toggle("off", st.link.length < 2);
+
   // 동작
-  $("#mirror").checked = st.mirror;
   if (st.belt_guard) {
     $("#guard").checked = st.belt_guard.enabled;
     const bg = st.belt_guard;
@@ -199,8 +214,6 @@ function render(st) {
       : bg.blocked ? `막힘 (${bg.blocked}) — 어깨 회전을 먼저 돌려 비켜 주세요`
       : bg.clear_cm != null ? `벨트까지 여유 ${bg.clear_cm.toFixed(1)}cm` : "연동 중 벨트에 가까워지면 그 관절만 멈춤";
   }
-  $$("#source button").forEach(b => b.classList.toggle("on", b.dataset.v === st.source));
-  $("#follow").disabled = st.follow || st.estop;
   $("#toL").disabled = $("#toRest").disabled = st.follow || st.estop || !F.connected;
   $("#dry").disabled = st.follow;
   $("#followMeta").innerHTML = `속도 제한 <b>${st.max_speed_dps}°/초</b> · 신호가 <b>${info.watchdog_s}초</b> 끊기면 자동 정지 · 그리퍼 <b>${st.follow_ids.length === 6 ? "포함" : "제외"}</b>`;

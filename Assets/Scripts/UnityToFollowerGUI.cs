@@ -47,6 +47,7 @@ public class UnityToFollowerGUI : MonoBehaviour
     readonly object lk = new object();
     float[] followerDeg = new float[6];
     bool hasStatus, gotStatus, bFollow, bDry, bEstop;
+    bool linkUnityLeads;             // 패널 3버튼: 유니티+흰 팔 켜짐, 리더 꺼짐 → 유니티 각도를 보내야 함
     string bSource = "?", lastAck = "", lastError = "";
     float statusTime = -10f;
 
@@ -183,6 +184,8 @@ public class UnityToFollowerGUI : MonoBehaviour
                         if (st.follower != null && st.follower.deg != null && st.follower.deg.Length >= 6)
                             for (int i = 0; i < 6; i++) followerDeg[i] = st.follower.deg[i];
                         bFollow = st.follow; bDry = st.dry_run; bEstop = st.estop; bSource = st.source;
+                        linkUnityLeads = st.link != null && Array.IndexOf(st.link, "unity") >= 0
+                            && Array.IndexOf(st.link, "follower") >= 0 && Array.IndexOf(st.link, "leader") < 0;
                         hasStatus = st.follower != null && st.follower.connected;
                         gotStatus = true;   // 메인 스레드(Update)에서 받은 시간 찍음
                     }
@@ -196,7 +199,7 @@ public class UnityToFollowerGUI : MonoBehaviour
 
     [Serializable] class Ack { public bool ok; public string msg; }
     [Serializable] class Arm { public bool connected; public float[] deg; }
-    [Serializable] class Status { public Arm follower; public bool follow, dry_run, estop; public string source; }
+    [Serializable] class Status { public Arm follower; public bool follow, dry_run, estop; public string source; public string[] link; }
 
     void Cmd(string json)
     {
@@ -210,6 +213,14 @@ public class UnityToFollowerGUI : MonoBehaviour
         var kb = UnityEngine.InputSystem.Keyboard.current;     // 이 프로젝트는 새 Input System만 씀
         if (kb != null && kb.f2Key.wasPressedThisFrame) show = !show;
         lock (lk) if (gotStatus) { gotStatus = false; statusTime = Time.time; }
+        // 패널 3버튼으로 "유니티 + 흰 팔"을 켜면 유니티 각도를 자동으로 보냄 (이 창으로 조종 중일 땐 이 창이 정함)
+        if (mode == Mode.Leader && sender != null)
+        {
+            bool want;
+            lock (lk) want = linkUnityLeads && Time.time - statusTime < 1.5f;
+            if (sender.send != want) Debug.Log("[유니티→흰 팔] 패널 연동 버튼 → 유니티 각도 보내기 " + (want ? "켬" : "끔"));
+            sender.send = want;
+        }
     }
 
     // ---------- 버튼 동작 ----------

@@ -238,3 +238,15 @@ select:disabled { opacity: .6; }
 /* 두 팔 연결 버튼 옆 포트 찾기 간격 / 꺼짐 화면 */
 .card-h .link.scan { margin-left: 12px; }
 #offlineTry { margin-right: auto; font-size: 12px; color: #8a97b0; }
+
+/* 3버튼 연동 (리더·유니티·흰 팔): 켠 것끼리 같이 움직임 */
+.link3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 4px; }
+.link3 button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 4px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--stroke-2); background: var(--glass-2); color: var(--muted); transition: all .15s; }
+.link3 button b { font-size: 15px; color: var(--text); }
+.link3 button span { font-size: 10px; }
+.link3 button.on { background: var(--accent-soft); border-color: rgba(73,211,255,.6); color: var(--accent-2); box-shadow: 0 0 0 1px rgba(73,211,255,.35) inset, 0 6px 18px rgba(47,140,255,.25); }
+.link3 button.lead::after { content: "대장"; font-size: 9px; margin-top: 2px; padding: 1px 6px; border-radius: 6px; background: var(--accent); color: white; }
+.link3 button:disabled { opacity: .4; cursor: not-allowed; }
+.link-text { margin-top: 10px; text-align: center; font-weight: 700; color: var(--text); }
+.link-text.off { color: var(--muted); font-weight: 500; }

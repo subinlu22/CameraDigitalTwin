@@ -59,6 +59,8 @@ class Bridge:
         self.source = "leader"
         self.mirror = False
         self.follow = False
+        self.follow_t0 = 0.0                          # 연동 시작 시각 (처음 1초는 신호를 기다려 줌)
+        self.link: set[str] = set()                   # 3버튼(리더·유니티·흰 팔) 중 켜진 것
         self.dry_run = False
         self.estopped = False
         self.torque_on = False
@@ -174,6 +176,7 @@ class Bridge:
     # ------------------------------------------------------------------ 동작
     def set_mirror(self, on: bool) -> dict:
         self.mirror = bool(on)
+        self.link = self._derive_link()
         return self._ok(f"유니티 미러링 {'켬' if on else '끔'} → {', '.join(self.cfg['udp']['angles_out'])}")
 
     def set_source(self, name: str) -> dict:
@@ -229,6 +232,8 @@ class Bridge:
                 return err
             self.motion, self.motion_name = [], None
             self.follow = True
+            self.follow_t0 = time.perf_counter()
+            self.link = self._derive_link()
         return self._ok(f"흰 팔 연동 시작 — 소스 {self.source}, {'연습 모드(안 움직임)' if dry_run else '실제'}, "
                         f"최대 {self.cfg['max_speed_dps']:.0f}°/초, 그리퍼 {'포함' if self.cfg.get('follow_gripper') else '제외'}")
 
@@ -262,6 +267,53 @@ class Bridge:
         return self._ok(f"{name}로 이동 시작 — 어깨 {pan:.0f}° 돌리기 → 자세 바꾸기 → 어깨 되돌리기, "
                         f"{float(self.cfg.get('pose_speed_dps', 20)):.0f}°/초, {'연습 모드(안 움직임)' if dry_run else '실제'}")
 
+    # ------------------------------------------------------------------ 3버튼 연결 (리더·유니티·흰 팔)
+    # 켜진 버튼끼리 연동. 대장 = 리더(켜져 있으면) → 아니면 유니티
+    #   리더+유니티 = 미러링 / 리더+흰 팔 = 흰 팔이 리더를 따라감 / 유니티+흰 팔 = 흰 팔이 유니티를 따라감
+    #   셋 다 = 유니티·흰 팔 둘 다 리더를 따라감 (흰 팔은 유니티를 거치지 않고 리더를 바로 따라감)
+    ARMS = ("leader", "unity", "follower")
+
+    def _derive_link(self) -> set[str]:
+        """미러링·연동 상태로 켜진 버튼 계산 (예전 명령으로 바꿨을 때도 버튼이 맞게)"""
+        out = {"leader", "unity"} if self.mirror else set()
+        if self.follow and not self.motion and self.source in ("leader", "unity"):
+            out |= {"follower", self.source}
+        return out
+
+    @staticmethod
+    def link_text(arms) -> str:
+        lead = "leader" if "leader" in arms else ("unity" if "unity" in arms else None)
+        ko = {"leader": "리더", "unity": "유니티", "follower": "흰 팔"}
+        others = [ko[a] for a in Bridge.ARMS if a in arms and a != lead]
+        if not lead or not others:
+            return "연동 없음 — 버튼을 두 개 이상 켜 주세요"
+        return f"{ko[lead]} → {', '.join(others)}"
+
+    def set_link(self, arms, dry_run: bool = False) -> dict:
+        arms = {a for a in arms if a in self.ARMS}
+        with self.lock:
+            for role in ("leader", "follower"):          # 필요한 팔은 저장된 포트로 자동 연결
+                if role in arms and not self.bus[role]:
+                    port = self.cfg.get(f"{role}_port")
+                    if not port:
+                        return self._err(f"{'리더' if role == 'leader' else '흰 팔'} 포트를 몰라요 — [포트 찾기] 후 연결")
+                    r = self.connect(role, port)
+                    if not r["ok"]:
+                        return r
+            lead = "leader" if "leader" in arms else ("unity" if "unity" in arms else None)
+            want_follow = "follower" in arms and lead is not None
+            if self.follow and (not want_follow or self.motion or self.source != lead or self.dry_run != bool(dry_run)):
+                self.stop("연결 버튼 바꿈")
+            self.mirror = "leader" in arms and "unity" in arms
+            if want_follow and not self.follow:
+                self.source = lead
+                r = self.start_follow(dry_run)
+                if not r["ok"]:
+                    self.link = arms - {"follower"}
+                    return r
+            self.link = arms
+        return self._ok("연결: " + self.link_text(arms) + (" (연습 모드)" if want_follow and dry_run else ""))
+
     def _hold_here(self) -> None:
         """흰 팔 '지금 실제 위치'를 목표로 써서 그 자리에 멈춤 (힘 켜져 있을 때만)"""
         fb = self.bus["follower"]
@@ -276,6 +328,7 @@ class Bridge:
         with self.lock:
             was = self.follow
             self.follow = False
+            self.link.discard("follower")
             self.motion, self.motion_name = [], None
             if not self.dry_run:
                 self._hold_here()
@@ -286,6 +339,7 @@ class Bridge:
         with self.lock:
             self.follow = False
             self.motion, self.motion_name = [], None
+            self.link.discard("follower")
             self.estopped = True
             self._hold_here()
         return self._ok("■ 비상 정지 — 해제 전까지 연동을 시작할 수 없어요")
@@ -434,6 +488,8 @@ class Bridge:
         else:                                             # 연동: 입력 소스를 따라감
             deg, age = self.sources[self.source].latest()
             if deg is None or age > float(self.cfg.get("watchdog_s", 0.3)):
+                if time.perf_counter() - self.follow_t0 < 1.0:   # 막 시작함 → 첫 신호를 1초까지 기다림 (그동안 안 움직임)
+                    return
                 self.stop(f"신호 끊김 — {self.source} 값이 {self.cfg.get('watchdog_s', 0.3)}초 넘게 안 옴")
                 return
             speed = float(self.cfg["max_speed_dps"])
@@ -473,7 +529,8 @@ class Bridge:
                     "zero_default": (role == "follower" and self.calib[role].zero == self._default_zero())}
         return {"type": "so101_status", "t": round(time.time(), 3),
                 "leader": arm("leader"), "follower": arm("follower"),
-                "mirror": self.mirror, "sent": self.sent, "source": self.source,
+                "mirror": self.mirror, "sent": self.sent,
+                "link": [a for a in self.ARMS if a in self.link], "link_text": self.link_text(self.link), "source": self.source,
                 "follow": self.follow, "dry_run": self.dry_run, "estop": self.estopped, "torque": self.torque_on,
                 "cmd_deg": None if self.cmd is None else [round(c, 2) for c in self.cmd],
                 "clipped": self.clipped, "follow_ids": self._follow_ids(),
@@ -503,6 +560,8 @@ class Bridge:
                 self.belt_block, self.belt_clear = None, None
                 self.log("벨트 충돌 방지 " + ("켬" if self.guard.enabled else "끔 — 흰 팔이 벨트에 닿을 수 있어요"))
                 return self._ok("벨트 충돌 방지 " + ("켬" if self.guard.enabled else "끔"))
+            if c == "link":                                    # 3버튼: arms = ["leader","unity","follower"] 중 켜진 것
+                return self.set_link(msg.get("arms") or [], bool(msg.get("dry_run")))
             if c == "set_source":
                 return self.set_source(msg["source"])
             if c == "follow":
