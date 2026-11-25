@@ -4,6 +4,7 @@
 
   leader : 리더암 각도 (v1 구현)
   unity  : 유니티가 UDP 5063으로 보낸 목표 자세 (자리만 만들어 둠, v2에서 실물 테스트)
+  auto   : 자동 뚜껑 집기(Tools/lid_pick)가 UDP 5063으로 보낸 목표 자세 ("src": "auto", 11/25)
   off    : 아무것도 안 따라감
 각 소스는 latest() → (6관절 각도 리스트 또는 None, 받은 지 몇 초)
 """
@@ -35,6 +36,10 @@ class LeaderSource(Source):
 
 class UnitySource(Source):
     name = "unity"
+
+
+class AutoSource(Source):
+    name = "auto"
 
 
 class OffSource(Source):

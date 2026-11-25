@@ -25,7 +25,7 @@ from .net import UdpIn, UdpOut
 from .safety import Safety
 from .workspace import BeltGuard
 from .servo_bus import SERVO_IDS, ServoBus, list_ports
-from .sources import LeaderSource, OffSource, UnitySource
+from .sources import AutoSource, LeaderSource, OffSource, UnitySource
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT / "config" / "so101_config.json"
@@ -55,7 +55,7 @@ class Bridge:
         self._belt_last_block = 0.0
         self.lock = threading.RLock()
         self.bus: dict[str, ServoBus | None] = {"leader": None, "follower": None}
-        self.sources = {"leader": LeaderSource(), "unity": UnitySource(), "off": OffSource()}
+        self.sources = {"leader": LeaderSource(), "unity": UnitySource(), "auto": AutoSource(), "off": OffSource()}
         self.source = "leader"
         self.mirror = False
         self.follow = False
@@ -595,7 +595,8 @@ class Bridge:
 
     def _on_target(self, msg: dict, addr: tuple) -> None:
         if msg.get("type") == "so101_target" and isinstance(msg.get("deg"), list) and len(msg["deg"]) == 6:
-            self.sources["unity"].put([float(d) for d in msg["deg"]])
+            # "src": "auto" = 자동 뚜껑 집기 프로그램, 없으면 유니티
+            self.sources["auto" if msg.get("src") == "auto" else "unity"].put([float(d) for d in msg["deg"]])
 
     def shutdown(self) -> None:
         if self.follow:
