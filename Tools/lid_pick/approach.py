@@ -68,7 +68,16 @@ LID_R = 0.02                      # 뚜껑 반지름(m) — 사진 속 반지름
 ALIGNED_BY_H = {0.0: ALIGNED_PX}
 
 
-def aligned_px(h):
+ALIGNED_R = 70.0                  # 정가운데로 잡혔을 때 사진 속 뚜껑 반지름 (시범 평균 69~71px)
+IMG_C = np.array([320.0, 240.0])  # 사진 가운데
+
+
+def aligned_px(h, r=None):
+    """높이 h에서 "정가운데 위"일 때 뚜껑이 보일 픽셀.
+    높이별 실측이 없으면: 사진 가운데에서 정답 픽셀까지의 거리가 뚜껑 크기(r)에 비례해 줄어든다고 봄
+    (멀어지면 뚜껑도 작아지고 가운데에서 벗어난 정도도 같은 비율로 작아짐 — 렌즈가 가운데를 본다고 가정, 확인 못 함)"""
+    if len(ALIGNED_BY_H) == 1 and r is not None:
+        return IMG_C + (np.array(ALIGNED_BY_H[0.0]) - IMG_C) * (r / ALIGNED_R)
     hs = sorted(ALIGNED_BY_H)
     if h <= hs[0] or len(hs) == 1:
         return np.array(ALIGNED_BY_H[hs[0]] if h <= hs[0] or len(hs) == 1 else ALIGNED_BY_H[hs[-1]])
@@ -79,7 +88,8 @@ def aligned_px(h):
     return np.array(ALIGNED_BY_H[hs[-1]])
 
 
-def pick(arm: Arm, cam: CamModel, look_deg, see, move, surface="table", log=print, hovers=(0.04, 0.02)):
+def pick(arm: Arm, cam: CamModel, look_deg, see, move, surface="table", log=print, hovers=(0.04, 0.02),
+         hover_only=False, open_grip=None):
     """see(deg) → (중심 픽셀, 반지름 px) 또는 None, move(deg) → 그 자세로 (천천히) 이동.
     다가가며 보정: 높이마다 "뚜껑이 정가운데 자리 픽셀에 올 때까지" 옆으로 조금씩 옮김 (카메라 계산식은 방향만 대충 씀)
     돌려줌: (잡을 자세 각도 또는 None, 기록)"""
@@ -95,7 +105,9 @@ def pick(arm: Arm, cam: CamModel, look_deg, see, move, surface="table", log=prin
     hist = [("look", xy.copy())]
     J = rJ = None
     log(f"보는 자세: 픽셀 {np.round(got[0])} → 첫 짐작 = 집게 끝 아래 {np.round(xy*100,1)}cm")
-    for h in list(hovers) + [0.0]:
+    if open_grip is not None:
+        q[5] = open_grip
+    for h in list(hovers) + ([] if hover_only else [0.0]):
         tol = 8 + 60 * h                     # 높을수록 넉넉히 (4cm 위 ±10px, 잡는 높이 ±8px). 5px로 조여도 정확도는 거의 같고 멈춤만 늘어남
         for it in range(8):
             q2, mm, ok = arm.solve(np.array([xy[0], xy[1], gz + h]), q)
@@ -107,7 +119,7 @@ def pick(arm: Arm, cam: CamModel, look_deg, see, move, surface="table", log=prin
             if got is None:
                 log(f"{h*100:.0f}cm 위에서 뚜껑이 안 보임"); return None, hist
             uv, r = got
-            e = uv - aligned_px(h)
+            e = uv - aligned_px(h, r)
             if np.hypot(*e) <= tol:
                 break
             # 픽셀 차이 → 옆으로 옮길 거리. 카메라 계산식 대신 "직접 재 본 관계"를 씀:

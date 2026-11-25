@@ -13,6 +13,7 @@
 
 패널과는 HTTP(상태) + UDP 5061(명령) + UDP 5063(목표 자세, "src":"auto")로 말함
 실행: python run_real.py            (연습 모드)
+      python run_real.py --stage1   (실물 1단계: 실제로 움직임. 뚜껑 위 4cm에서 정가운데 맞추기만, 안 내려감)
 """
 from __future__ import annotations
 
@@ -78,6 +79,18 @@ class Link:
             if not st["follow"]:
                 return False, st                      # 정지·비상 정지·신호 끊김
             if st["cmd_deg"] and np.max(np.abs(np.array(st["cmd_deg"])[:4] - goal[:4])) < 0.5:
+                if st["dry_run"]:
+                    return True, st
+                # 실제: 흰 팔이 실제로 따라올 때까지 (최대 3초) 기다린 뒤 흔들림이 멎게 조금 더
+                t1 = time.time()
+                while time.time() - t1 < 3.0:
+                    st = status()
+                    if not st["follow"]:
+                        return False, st
+                    if np.max(np.abs(np.array(st["follower"]["deg"])[:4] - goal[:4])) < 1.5:
+                        break
+                    time.sleep(0.1)
+                time.sleep(0.4)
                 return True, st
             time.sleep(0.1)
         return False, status()
@@ -91,10 +104,44 @@ def see(cap):
     return None if lid is None else (np.array([lid["cx"], lid["cy"]]), lid["r"])
 
 
+def stage1(look):
+    """실물 1단계 (흰 팔이 실제로 움직임, 11/25 수빈 허락):
+    보는 자세 → 뚜껑 위 4cm → 옆으로 1cm씩 옮겨 보기 → 정가운데 위로 맞추기. 안 내려가고 안 집음"""
+    from approach import pick
+    arm, cam = Arm(), CamModel.load()
+    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    link = Link()
+    link.target = list(look)
+    link.cmd(cmd="set_source", source="auto")
+    link.cmd(cmd="follow", on=True, dry_run=False)
+    try:
+        st = status()
+        if not (st["follow"] and not st["dry_run"] and st["source"] == "auto"):
+            raise SystemExit(f"패널이 연동을 시작하지 않았어요: {st.get('last_error')}")
+        print("패널: 입력 소스 auto, 실제 연동 시작 — 멈출 땐 Space")
+
+        def move(q):
+            ok, st2 = link.move(q)
+            if not ok:
+                raise RuntimeError("흰 팔이 멈췄어요 (정지·비상 정지·신호 끊김·도착 못 함)")
+
+        q, hist = pick(arm, cam, look, lambda q: see(cap), move, hovers=(0.04,), hover_only=True,
+                       open_grip=OPEN_GRIP, log=print)
+        print("1단계 결과:", "정가운데 위 4cm 도착" if q is not None else "중간에 멈춤")
+        for h in hist:
+            print("  ", h[0], np.round(np.array(h[1]) * 100, 1), "cm", *(f"{x:.0f}px" for x in h[2:]))
+    except RuntimeError as e:
+        print("멈춤:", e)
+    finally:
+        link.cmd(cmd="stop")                           # 흰 팔 그 자리에서 힘 준 채 멈춤
+        link.cmd(cmd="set_source", source="leader")
+        link.running = False
+        cap.release()
+        print("자동 연동 끔 — 흰 팔은 그 자리에서 멈춤, 입력 소스 = 리더 (돌아갈 땐 리더를 흰 팔 자세에 맞춘 뒤 [리더]+[흰 팔])")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8"); sys.stderr.reconfigure(encoding="utf-8")
-    if "--real" in sys.argv:
-        raise SystemExit("실제 동작은 아직 막아 둠 (연습 모드 확인 후 수빈 확인 받고 열기)")
     st = status()
     if not st["follower"]["connected"]:
         raise SystemExit("흰 팔이 패널에 연결돼 있지 않아요")
@@ -102,6 +149,8 @@ def main():
         raise SystemExit("흰 팔이 연동 중이에요. 패널에서 [흰 팔]을 끄고 다시 실행해 주세요")
     look = list(st["follower"]["deg"])
     print("보는 자세(흰 팔 지금 각도):", [round(v, 1) for v in look])
+    if "--stage1" in sys.argv:
+        return stage1(look)
 
     cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
     got = see(cap)
