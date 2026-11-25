@@ -293,6 +293,64 @@ def stage2(start):
         print("자동 연동 끔 — 흰 팔은 그 자리에서 멈춤 (힘 유지)")
 
 
+def sweep(start):
+    """정답 픽셀 재기 (흰 팔이 실제로 움직임, 위로만): 수빈이 리더로 뚜껑 정가운데를 집은 상태에서 시작
+    ① 집게를 살짝 벌림(뚜껑은 그 자리) ② 실제 집게 끝을 보며 똑바로 0.5cm씩 5cm까지 올라감
+    ③ 높이마다 사진 → (뚜껑 반지름 r, 뚜껑 중심 픽셀) = "정가운데 위일 때 보이는 자리" → aligned_sweep.json"""
+    arm = Arm()
+    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    link = Link()
+    q = list(start)
+    link.target = list(q)
+    link.cmd(cmd="set_source", source="auto")
+    link.cmd(cmd="follow", on=True, dry_run=False)
+    rows = []
+    try:
+        st = status()
+        if not (st["follow"] and not st["dry_run"] and st["source"] == "auto"):
+            raise SystemExit(f"패널이 연동을 시작하지 않았어요: {st.get('last_error')}")
+
+        def go(q2):
+            ok, _ = link.move(q2)
+            if not ok:
+                raise RuntimeError("흰 팔이 멈췄어요")
+
+        base = arm.tool(q)[0]
+        got = see(cap)
+        if got is not None:
+            rows.append({"h": 0.0, "r": got[1], "uv": got[0].tolist()})
+        q[5] = q[5] + 6.0                          # 집게 살짝 벌리기 (뚜껑을 안 건드리게)
+        go(q)
+        for k in range(1, 11):
+            want = base + np.r_[0, 0, 0.005 * k]
+            cmd_tip, qq = want.copy(), q
+            for _ in range(3):                     # 처짐 보정: 실제 집게 끝이 want에 오게
+                qq, mm, ok = arm.solve(cmd_tip, qq)
+                qq[5] = q[5]
+                go(qq)
+                act = arm.tool(status()["follower"]["deg"])[0]
+                if np.linalg.norm(want - act) < 0.002:
+                    break
+                cmd_tip = cmd_tip + (want - act)
+            q = qq
+            got = see(cap)
+            if got is None:
+                print(f"  +{k*0.5:.1f}cm: 뚜껑 안 보임"); continue
+            rows.append({"h": 0.005 * k, "r": got[1], "uv": got[0].tolist(), "tip": act.tolist()})
+            print(f"  +{k*0.5:.1f}cm: 반지름 {got[1]:.0f}px, 중심 {np.round(got[0])}, 실제 끝 {np.round(act*100,1)}cm")
+    except RuntimeError as e:
+        print("멈춤:", e)
+    finally:
+        link.cmd(cmd="stop")
+        link.cmd(cmd="set_source", source="leader")
+        link.running = False
+        cap.release()
+        Path(__file__).with_name("aligned_sweep.json").write_text(json.dumps(
+            {"_설명": "정가운데 위에서 똑바로 올라가며 잰 (반지름 r, 뚜껑 중심 픽셀)", "rows": rows},
+            ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"저장 {len(rows)}개 — 흰 팔은 그 자리에서 멈춤")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8"); sys.stderr.reconfigure(encoding="utf-8")
     st = status()
@@ -304,6 +362,8 @@ def main():
     print("보는 자세(흰 팔 지금 각도):", [round(v, 1) for v in look])
     if "--stage1" in sys.argv:
         return stage1(look)
+    if "--sweep" in sys.argv:
+        return sweep(look)
     if "--stage2" in sys.argv:
         return stage2(look)
 
