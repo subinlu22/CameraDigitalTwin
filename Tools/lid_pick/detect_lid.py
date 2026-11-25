@@ -28,7 +28,9 @@ MIN_AREA = 300        # 이보다 작은 덩어리는 잡티
 
 def find_lid(img):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-    mask = ((hsv[..., 1] > MIN_SAT) & (hsv[..., 2] > MIN_VAL)).astype(np.uint8) * 255
+    h = hsv[..., 0]
+    not_belt = (h < 35) | (h > 85)                         # 초록 벨트(색상 35~85)는 뚜껑 색이 아니라서 뺌
+    mask = ((hsv[..., 1] > MIN_SAT) & (hsv[..., 2] > MIN_VAL) & not_belt).astype(np.uint8) * 255
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k)      # 숫자 글씨 구멍 메우기
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k)       # 작은 잡티 지우기
@@ -43,7 +45,9 @@ def find_lid(img):
         score = area * round_
         if best is None or score > best["score"]:
             m = cv2.moments(c)
-            hue = int(np.median(hsv[..., 0][mask > 0]))
+            inside = np.zeros(mask.shape, np.uint8)
+            cv2.drawContours(inside, [c], -1, 255, -1)      # 색은 이 덩어리 안에서만 (초록 벨트 등 다른 색 섞이지 않게)
+            hue = int(np.median(hsv[..., 0][(inside > 0) & (mask > 0)]))
             best = {"cx": m["m10"] / m["m00"], "cy": m["m01"] / m["m00"],
                     "r": math.sqrt(area / math.pi), "round": round_, "score": score,
                     "color": "red" if hue < 10 or hue > 160 else "blue" if 90 < hue < 135 else f"hue{hue}",
