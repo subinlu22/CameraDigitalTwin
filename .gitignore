@@ -73,3 +73,6 @@ __pycache__/
 /Assets/StreamingAssets/RenderTool/materials/lib_*
 /Assets/StreamingAssets/RenderTool/thumbnails/looks/lib_*
 /Assets/StreamingAssets/RenderTool/hdri/*.hdr.meta
+
+# 개발 도구 설정 (개인용)
+/.mcp.json
